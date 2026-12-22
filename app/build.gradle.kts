@@ -13,7 +13,7 @@ android {
         targetSdk = 28
         versionCode = 3
         versionName = "1.2-termux-vt"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86") }
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     buildTypes {
