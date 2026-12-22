@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: bodix-android-${{ github.ref }}
+  group: bodix-android-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
