@@ -1,0 +1,144 @@
+name: BODIX full native Termux package catalogue
+
+on:
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Build every package for one ABI or all supported ABIs
+        required: true
+        type: choice
+        options: [all, aarch64, arm, i686, x86_64]
+        default: all
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: bodix-termux-repository
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build complete Termux package order (${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ inputs.architecture == 'all' && fromJSON('["aarch64","arm","i686","x86_64"]') || fromJSON(format('["{0}"]', inputs.architecture)) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git python3 docker.io apt-utils gzip
+          docker version
+      - name: Build every upstream Termux package for BODIX identity
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          scripts/build-full-termux-catalog.sh "${{ matrix.arch }}" "$GITHUB_WORKSPACE/dist/bodix-apt"
+      - name: Upload architecture repository files
+        uses: actions/upload-artifact@v4
+        with:
+          name: bodix-termux-repo-${{ matrix.arch }}
+          path: dist/bodix-apt/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Combine, sign and publish BODIX APT repository
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download all architecture package indexes and files
+        uses: actions/download-artifact@v4
+        with:
+          pattern: bodix-termux-repo-*
+          path: repo-merged
+          merge-multiple: true
+      - name: Install APT repository tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apt-utils gnupg gzip
+      - name: Build unified Release metadata and sign repository
+        env:
+          BODIX_APT_SIGNING_PRIVATE_KEY: ${{ secrets.BODIX_APT_SIGNING_PRIVATE_KEY }}
+          BODIX_APT_SIGNING_PASSPHRASE: ${{ secrets.BODIX_APT_SIGNING_PASSPHRASE }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ -z "$BODIX_APT_SIGNING_PRIVATE_KEY" ]]; then
+            echo "Missing GitHub Actions secret BODIX_APT_SIGNING_PRIVATE_KEY." >&2
+            echo "Create a long-lived OpenPGP signing key and add its armored private key as this secret." >&2
+            exit 1
+          fi
+          mkdir -p site/apt
+          cp -a repo-merged/. site/apt/
+          cd site/apt
+          mapfile -t ARCHES < <(find dists/stable/main -mindepth 1 -maxdepth 1 -type d -name 'binary-*' -printf '%f\n' | sed 's/^binary-//' | sort -u)
+          [[ ${#ARCHES[@]} -gt 0 ]]
+          ARCH_LIST="$(IFS=' '; echo "${ARCHES[*]}")"
+          GNUPGHOME="$RUNNER_TEMP/bodix-gnupg"
+          export GNUPGHOME
+          mkdir -m 700 -p "$GNUPGHOME"
+          printf '%s\n' "$BODIX_APT_SIGNING_PRIVATE_KEY" > "$RUNNER_TEMP/bodix-private.asc"
+          if [[ -n "$BODIX_APT_SIGNING_PASSPHRASE" ]]; then
+            gpg --batch --pinentry-mode loopback --passphrase "$BODIX_APT_SIGNING_PASSPHRASE" --import "$RUNNER_TEMP/bodix-private.asc"
+          else
+            gpg --batch --import "$RUNNER_TEMP/bodix-private.asc"
+          fi
+          FPR="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr" {print $10; exit}')"
+          [[ -n "$FPR" ]]
+          gpg --batch --export "$FPR" > bodix-archive-keyring.gpg
+          for suite in stable root x11; do
+            [[ -d "dists/$suite" ]] || continue
+            case "$suite" in
+              stable) component=main ;;
+              root) component=stable ;;
+              x11) component=main ;;
+            esac
+            cat > "apt-ftparchive-$suite.conf" <<EOF
+          APT::FTPArchive::Release {
+            Origin "BODIX";
+            Label "BODIX Native Termux Packages";
+            Suite "$suite";
+            Codename "$suite";
+            Architectures "$ARCH_LIST";
+            Components "$component";
+            Description "BODIX rebuild of official Termux $suite package recipes for com.bodix.terminal";
+          };
+          EOF
+            apt-ftparchive -c "apt-ftparchive-$suite.conf" release "dists/$suite" > "dists/$suite/Release"
+            if [[ -n "$BODIX_APT_SIGNING_PASSPHRASE" ]]; then
+              gpg --batch --yes --pinentry-mode loopback --passphrase "$BODIX_APT_SIGNING_PASSPHRASE" --local-user "$FPR" --detach-sign -o "dists/$suite/Release.gpg" "dists/$suite/Release"
+              gpg --batch --yes --pinentry-mode loopback --passphrase "$BODIX_APT_SIGNING_PASSPHRASE" --local-user "$FPR" --clearsign -o "dists/$suite/InRelease" "dists/$suite/Release"
+            else
+              gpg --batch --yes --local-user "$FPR" --detach-sign -o "dists/$suite/Release.gpg" "dists/$suite/Release"
+              gpg --batch --yes --local-user "$FPR" --clearsign -o "dists/$suite/InRelease" "dists/$suite/Release"
+            fi
+          done
+          cd "$GITHUB_WORKSPACE"
+          cat > site/index.html <<'EOF'
+          <!doctype html><html><head><meta charset="utf-8"><title>BODIX Packages</title></head><body><h1>BODIX native Termux package repository</h1><p>Signed APT repository for BODIX.</p><p>Repository suites: <code>stable</code> (main), <code>root</code>, and <code>x11</code>.</p></body></html>
+          EOF
+          echo "Published architectures: $ARCH_LIST"
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Upload Pages site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Deploy APT repository to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Upload signed repository and keyring as backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BODIX-signed-Termux-APT-repository
+          path: site/apt/
+          if-no-files-found: error
+          retention-days: 30

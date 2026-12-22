@@ -1,0 +1,99 @@
+name: BODIX Android build
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap:
+    name: Build BODIX-native Termux bootstraps
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout BODIX
+        uses: actions/checkout@v4
+      - name: Checkout official Termux package recipes
+        run: git clone --depth 1 https://github.com/termux/termux-packages.git /tmp/termux-packages
+      - name: Configure the official build system for BODIX identity
+        run: python3 scripts/configure-termux-fork.py /tmp/termux-packages/scripts/properties.sh
+      - name: Build bootstraps for all Android ABIs
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd /tmp/termux-packages
+          ./scripts/run-docker.sh ./clean.sh
+          ./scripts/run-docker.sh ./scripts/build-bootstraps.sh --architectures aarch64,arm,i686,x86_64 --add python,nodejs,git,openssh,proot
+          mkdir -p "$GITHUB_WORKSPACE/app/src/main/assets"
+          for arch in aarch64 arm i686 x86_64; do
+            archive="bootstrap-${arch}.zip"
+            test -s "$archive"
+            unzip -Z1 "$archive" | grep -Eq '(^|/)bin/bash$'
+            unzip -Z1 "$archive" | grep -Eq '(^|/)bin/apt$'
+            unzip -Z1 "$archive" | grep -Eq '(^|/)bin/pkg$'
+            cp "$archive" "$GITHUB_WORKSPACE/app/src/main/assets/"
+          done
+      - name: Configure BODIX package repository trust and URL
+        env:
+          BODIX_APT_SIGNING_PRIVATE_KEY: ${{ secrets.BODIX_APT_SIGNING_PRIVATE_KEY }}
+          BODIX_APT_SIGNING_PASSPHRASE: ${{ secrets.BODIX_APT_SIGNING_PASSPHRASE }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ -z "$BODIX_APT_SIGNING_PRIVATE_KEY" ]]; then
+            echo "Missing BODIX_APT_SIGNING_PRIVATE_KEY GitHub Actions secret." >&2
+            exit 1
+          fi
+          mkdir -m 700 -p "$RUNNER_TEMP/bodix-gnupg"
+          export GNUPGHOME="$RUNNER_TEMP/bodix-gnupg"
+          printf '%s\n' "$BODIX_APT_SIGNING_PRIVATE_KEY" > "$RUNNER_TEMP/bodix-private.asc"
+          if [[ -n "$BODIX_APT_SIGNING_PASSPHRASE" ]]; then
+            gpg --batch --pinentry-mode loopback --passphrase "$BODIX_APT_SIGNING_PASSPHRASE" --import "$RUNNER_TEMP/bodix-private.asc"
+          else
+            gpg --batch --import "$RUNNER_TEMP/bodix-private.asc"
+          fi
+          FPR="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr" {print $10; exit}')"
+          gpg --batch --export "$FPR" > app/src/main/assets/bodix-archive-keyring.gpg
+          OWNER="${GITHUB_REPOSITORY%%/*}"
+          REPO="${GITHUB_REPOSITORY#*/}"
+          printf 'https://%s.github.io/%s/apt\n' "$OWNER" "$REPO" > app/src/main/assets/bodix-repo-url.txt
+      - name: Upload runtime assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: bodix-runtime-assets
+          path: app/src/main/assets/
+          retention-days: 30
+
+  android:
+    name: Build Android APK
+    needs: bootstrap
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bodix-runtime-assets
+          path: app/src/main/assets
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.6'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - name: Build debug APK
+        run: gradle assembleDebug --stacktrace
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BODIX-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30

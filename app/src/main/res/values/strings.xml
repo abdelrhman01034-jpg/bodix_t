@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BODIX Terminal</string>
+    <string name="subtitle_terminal">Floating Terminal</string>
+
+    <string name="permissions_section_title">Permissions &amp; Service</string>
+    <string name="overlay_granted">Overlay Permission: Granted</string>
+    <string name="overlay_denied">Overlay Permission: Not Granted</string>
+    <string name="notification_granted">Notification Permission: Granted</string>
+    <string name="notification_denied">Notification Permission: Not Granted</string>
+
+    <string name="btn_grant_overlay">Grant Overlay Permission</string>
+    <string name="btn_grant_notification">Grant Notification Permission</string>
+    <string name="btn_start_service">Start Floating Terminal</string>
+    <string name="btn_stop_service">Stop Floating Terminal</string>
+
+
+    <string name="msg_overlay_required">Overlay permission is required first.</string>
+
+    <string name="terminal_title">Bodix Shell</string>
+    <string name="terminal_hint">Enter shell command...</string>
+    <string name="btn_clear">Clear</string>
+    <string name="btn_minimize">_</string>
+    <string name="btn_close">X</string>
+    <string name="bubble_label">&gt;_</string>
+
+    <string name="notification_channel_name">Bodix Floating Terminal</string>
+    <string name="notification_title">Bodix Terminal Active</string>
+    <string name="notification_text">Tap or use the floating bubble to run commands</string>
+    <string name="action_stop_service">Stop</string>
+</resources>

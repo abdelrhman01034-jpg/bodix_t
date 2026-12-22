@@ -1,0 +1,16 @@
+.gradle/
+**/build/
+local.properties
+.idea/
+*.iml
+app/src/main/assets/bootstrap-*.zip
+app/src/main/assets/debian-*-rootfs.tar.gz
+
+# Generated native Termux build outputs and signing material
+.termux-packages-work-*/
+dist/
+output-bodix-*/
+bodix-apt-private.asc
+*.private.asc
+app/src/main/assets/bodix-archive-keyring.gpg
+app/src/main/assets/bodix-repo-url.txt
