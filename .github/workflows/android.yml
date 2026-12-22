@@ -35,17 +35,14 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-
           cd /tmp/termux-packages
 
           ./scripts/run-docker.sh ./scripts/build-bootstraps.sh \
-            --architectures aarch64 \
-            --add python,nodejs,git,openssh,proot
+            --architectures aarch64
 
           mkdir -p "$GITHUB_WORKSPACE/app/src/main/assets"
 
           archive="bootstrap-aarch64.zip"
-
           test -s "$archive"
           unzip -Z1 "$archive" | grep -Eq '(^|/)bin/bash$'
           unzip -Z1 "$archive" | grep -Eq '(^|/)bin/apt$'
@@ -60,7 +57,6 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-
           mkdir -p app/src/main/assets
 
           if [[ -z "$BODIX_APT_SIGNING_PRIVATE_KEY" ]]; then
@@ -84,7 +80,6 @@ jobs:
 
           FPR="$(gpg --batch --with-colons --list-secret-keys |
             awk -F: '$1=="fpr" {print $10; exit}')"
-
           test -n "$FPR"
 
           gpg --batch --export "$FPR" \
