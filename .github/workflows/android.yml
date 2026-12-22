@@ -35,10 +35,10 @@ jobs:
           patch = Path("/tmp/termux-packages/packages/ed/configure.patch")
           text = patch.read_text()
           replacements = {
-              "+CC?=gcc": "+CC=\${CC:-gcc}",
-              "+CPPFLAGS?=": "+CPPFLAGS=\${CPPFLAGS:-}",
-              "+CFLAGS?='-Wall -W -O2'": "+CFLAGS=\${CFLAGS:--Wall -W -O2}",
-              "+LDFLAGS?=": "+LDFLAGS=\${LDFLAGS:-}",
+              "+CC?=gcc": "+CC=${CC:-gcc}",
+              "+CPPFLAGS?=": "+CPPFLAGS=${CPPFLAGS:-}",
+              "+CFLAGS?='-Wall -W -O2'": "+CFLAGS=${CFLAGS:--Wall -W -O2}",
+              "+LDFLAGS?=": "+LDFLAGS=${LDFLAGS:-}",
           }
           for old, new in replacements.items():
               if text.count(old) != 1:
