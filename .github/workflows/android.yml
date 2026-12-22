@@ -72,7 +72,7 @@ jobs:
           fi
           mkdir -m 700 -p "$RUNNER_TEMP/bodix-gnupg"
           export GNUPGHOME="$RUNNER_TEMP/bodix-gnupg"
-          printf '%s\\n' "$BODIX_APT_SIGNING_PRIVATE_KEY" > "$RUNNER_TEMP/bodix-private.asc"
+          printf '%s\n' "$BODIX_APT_SIGNING_PRIVATE_KEY" > "$RUNNER_TEMP/bodix-private.asc"
           if [[ -n "$BODIX_APT_SIGNING_PASSPHRASE" ]]; then
             gpg --batch --pinentry-mode loopback --passphrase "$BODIX_APT_SIGNING_PASSPHRASE" --import "$RUNNER_TEMP/bodix-private.asc"
           else
@@ -83,7 +83,7 @@ jobs:
           gpg --batch --export "$FPR" > app/src/main/assets/bodix-archive-keyring.gpg
           OWNER="${GITHUB_REPOSITORY%%/*}"
           REPO="${GITHUB_REPOSITORY#*/}"
-          printf 'https://%s.github.io/%s/apt\\n' "$OWNER" "$REPO" > app/src/main/assets/bodix-repo-url.txt
+          printf 'https://%s.github.io/%s/apt\n' "$OWNER" "$REPO" > app/src/main/assets/bodix-repo-url.txt
 
       - name: Upload runtime assets
         uses: actions/upload-artifact@v4
@@ -126,9 +126,10 @@ jobs:
 
       - name: Verify Gradle wrapper
         run: |
-          test -s gradle/wrapper/gradle-wrapper.jar
+          test -s gradle/wrapper/gradle-wrapper.jar.base64
           grep -q 'gradle-8.6-bin.zip' gradle/wrapper/gradle-wrapper.properties
           chmod +x gradlew
+          ./gradlew --no-daemon --version
 
       - name: Build debug APK
         run: ./gradlew --no-daemon --stacktrace assembleDebug
