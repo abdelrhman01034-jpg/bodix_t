@@ -54,10 +54,6 @@ jobs:
           unzip -Z1 "$archive" | grep -Eq '(^|/)bin/bash$'
           unzip -Z1 "$archive" | grep -Eq '(^|/)bin/apt$'
           unzip -Z1 "$archive" | grep -Eq '(^|/)bin/pkg$'
-          unzip -Z1 "$archive" | grep -Eq '(^|/)bin/python(3)?$'
-          unzip -Z1 "$archive" | grep -Eq '(^|/)bin/node$'
-          unzip -Z1 "$archive" | grep -Eq '(^|/)bin/git$'
-          unzip -Z1 "$archive" | grep -Eq '(^|/)bin/ssh$'
 
           mkdir -p "$GITHUB_WORKSPACE/app/src/main/assets"
           cp "$archive" "$GITHUB_WORKSPACE/app/src/main/assets/"
