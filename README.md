@@ -13,7 +13,7 @@ BODIX is a Termux-derived Android terminal experience with its own application i
 
 ## First launch and package commands
 
-The Android build workflow creates BODIX-specific bootstrap archives for `aarch64`, `arm`, `i686` and `x86_64`. It also embeds the BODIX repository URL and public signing key. The package repository must be published before package installation/update works.
+The full package-catalogue workflow can build BODIX packages for `aarch64`, `arm`, `i686` and `x86_64`. The Android APK workflow currently embeds the `aarch64` bootstrap only (ARM64). It also embeds the BODIX repository URL and public signing key when the signing secret is configured. The package repository must be published before package installation/update works.
 
 Inside BODIX:
 
@@ -54,15 +54,11 @@ The same private-key secret is used only by GitHub Actions to sign repository me
 
 ## Build APK
 
-First run **Actions → BODIX full native Termux package catalogue** and wait for the repository deployment. Then run **Actions → BODIX Android build** after the signing secret and GitHub Pages have been configured. The workflow builds BODIX-specific Termux bootstraps for all four Android ABIs, embeds the public repository key and Pages URL, then builds and uploads `BODIX-debug-apk`.
+First run **Actions → BODIX full native Termux package catalogue** and wait for the repository deployment. Then run **Actions → BODIX Android build** after the signing secret and GitHub Pages have been configured. The current APK workflow builds and embeds the ARM64 (`aarch64`) Termux bootstrap, then builds and uploads `BODIX-ARM64-debug-apk`.
 
 Local build prerequisites: JDK 17, Gradle 8.6, Android SDK platform 34 and Android Build Tools 34.0.0.
 
-```sh
-gradle assembleDebug
-```
-
-The APK output path is `app/build/outputs/apk/debug/app-debug.apk` after the bootstrap runtime assets have been generated.
+The supported reproducible build is the **BODIX Android build** GitHub Actions workflow, which generates the bootstrap asset before invoking Gradle. A local Gradle-only build requires the matching `bootstrap-aarch64.zip` to already exist in `app/src/main/assets/`.
 
 ## Verification and limits
 
