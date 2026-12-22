@@ -31,7 +31,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.termux-build
-          key: ${{ runner.os }}-termux-aarch64-${{ hashFiles('scripts/configure-termux-fork.py') }}-${{ hashFiles('/tmp/termux-packages/scripts/properties.sh') }}
+          key: ${{ runner.os }}-termux-aarch64-${{ hashFiles('scripts/configure-termux-fork.py') }}
           restore-keys: |
             ${{ runner.os }}-termux-aarch64-
 
