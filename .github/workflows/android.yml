@@ -27,6 +27,27 @@ jobs:
           chmod 0777 /tmp/termux-packages
           mkdir -p "$HOME/.termux-build"
 
+      - name: Fix ed configure patch for POSIX shell
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          patch = Path("/tmp/termux-packages/packages/ed/configure.patch")
+          text = patch.read_text()
+          replacements = {
+              "+CC?=gcc": "+CC=\${CC:-gcc}",
+              "+CPPFLAGS?=": "+CPPFLAGS=\${CPPFLAGS:-}",
+              "+CFLAGS?='-Wall -W -O2'": "+CFLAGS=\${CFLAGS:--Wall -W -O2}",
+              "+LDFLAGS?=": "+LDFLAGS=\${LDFLAGS:-}",
+          }
+          for old, new in replacements.items():
+              if text.count(old) != 1:
+                  raise SystemExit(f"Expected exactly one {old!r} in ed configure.patch")
+              text = text.replace(old, new)
+          patch.write_text(text)
+          print("Fixed ed configure.patch: use POSIX shell defaults instead of make '?=' syntax")
+          PY
+
       - name: Cache Termux build sources
         uses: actions/cache@v4
         with:
