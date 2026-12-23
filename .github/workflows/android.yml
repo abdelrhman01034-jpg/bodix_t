@@ -79,6 +79,22 @@ jobs:
         run: |
           python3 scripts/configure-termux-fork.py /tmp/termux-packages/scripts/properties.sh
 
+      - name: Fix bootstrap archive output permissions
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          script = Path("/tmp/termux-packages/scripts/build-bootstraps.sh")
+          content = script.read_text()
+          old = 'mv -f "${BOOTSTRAP_TMPDIR}/bootstrap-${1}.zip" "$TERMUX_PACKAGES_DIRECTORY/"'
+          new = 'mv -f "${BOOTSTRAP_TMPDIR}/bootstrap-${1}.zip" "${TERMUX_TOPDIR}/"'
+          if content.count(old) != 1:
+              raise SystemExit("Unexpected build-bootstraps.sh output command; refusing unsafe patch")
+          script.write_text(content.replace(old, new))
+          print("Bootstrap archive will be written to the mounted build-cache volume")
+          PY
+
       - name: Build ARM64 bootstrap
         shell: bash
         run: |
@@ -89,7 +105,7 @@ jobs:
             --architectures aarch64 \
             --add python,nodejs,git,openssh,proot
 
-          archive="bootstrap-aarch64.zip"
+          archive="$HOME/.termux-build/bootstrap-aarch64.zip"
           test -s "$archive"
           unzip -Z1 "$archive" | grep -Eq '(^|/)bin/bash$'
           unzip -Z1 "$archive" | grep -Eq '(^|/)bin/apt$'
