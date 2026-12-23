@@ -45,7 +45,7 @@ internal object TermuxBootstrap {
                         val linkTarget = parts[0]
                         if (target.canonicalPath.startsWith(staging.canonicalPath + File.separator)) {
                             target.parentFile?.mkdirs()
-                            Runtime.getRuntime().exec(arrayOf("/system/bin/ln", "-sfn", linkTarget, target.absolutePath)).waitFor()
+                            val exitCode = Runtime.getRuntime().exec(arrayOf("/system/bin/ln", "-sfn", linkTarget, target.absolutePath)).waitFor()\n                            if (exitCode != 0) throw IllegalStateException("Could not create bootstrap symlink: ${parts[1]}")
                         }
                     }
                 }
