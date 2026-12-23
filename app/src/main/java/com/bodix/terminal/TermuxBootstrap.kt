@@ -85,7 +85,7 @@ internal object TermuxBootstrap {
             "TERMUX__APPS_DIR=${context.dataDir.absolutePath}/termux/app",
             "TERMUX__ROOTFS=${context.filesDir.absolutePath}", "TERMUX__HOME=$home",
             "TERMUX__PREFIX=$prefix", "TERMUX__CACHE_DIR=${context.cacheDir.absolutePath}",
-            "PATH=$prefix/bin:/system/bin:/system/xbin",
+            "PATH=$prefix/bin:/system/bin:/system/xbin", "LD_LIBRARY_PATH=$prefix/lib",
             "LANG=en_US.UTF-8", "TMPDIR=$tmp", "SHELL=$prefix/bin/bash",
             "ANDROID_ROOT=/system", "ANDROID_DATA=/data",
             "TERM=xterm-256color", "COLORTERM=truecolor"
