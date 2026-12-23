@@ -53,6 +53,7 @@ class FloatingTerminalService : Service() {
     private var unsubscribeOutput: (() -> Unit)? = null
     private var unsubscribeActive: (() -> Unit)? = null
     private var isAddedToWindow = false
+    @Volatile private var creatingSession = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -284,9 +285,17 @@ class FloatingTerminalService : Service() {
         unsubscribeActive = TerminalEngine.observeActive { session ->
             mainHandler.post { attachSession(session) }
         }
-        if (TerminalEngine.active() == null) {
-            try { attachSession(TerminalEngine.create(this)) }
-            catch (e: Exception) { android.util.Log.e("BODIX", "Unable to start terminal", e) }
+        if (TerminalEngine.active() == null && !creatingSession) {
+            creatingSession = true
+            Thread({
+                try {
+                    val session = TerminalEngine.getOrCreate(applicationContext)
+                    mainHandler.post { attachSession(session); creatingSession = false }
+                } catch (e: Exception) {
+                    android.util.Log.e("BODIX", "Unable to start terminal", e)
+                    mainHandler.post { creatingSession = false }
+                }
+            }, "BODIX-Floating-Terminal-Init").start()
         }
     }
 
