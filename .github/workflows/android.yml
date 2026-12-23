@@ -48,6 +48,25 @@ jobs:
           print("Fixed ed configure.patch: use POSIX shell defaults instead of make '?=' syntax")
           PY
 
+      - name: Use verified upstream Cairo release archive
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          recipe = Path("/tmp/termux-packages/packages/libcairo/build.sh")
+          content = recipe.read_text()
+          old_url = 'TERMUX_PKG_SRCURL="https://gitlab.freedesktop.org/cairo/cairo/-/archive/${TERMUX_PKG_VERSION}/cairo-${TERMUX_PKG_VERSION}.tar.bz2"'
+          new_url = 'TERMUX_PKG_SRCURL="https://cairographics.org/releases/cairo-${TERMUX_PKG_VERSION}.tar.xz"'
+          old_hash = "TERMUX_PKG_SHA256=42b785e00ef97a687c9e32ad26dde55b4371215c0ee20b39cab63294a9fe8f0c"
+          new_hash = "TERMUX_PKG_SHA256=1c767308174337a74694da0f3ec069c271452163a1ef4540964c50c301f157d4"
+          if content.count(old_url) != 1 or content.count(old_hash) != 1:
+              raise SystemExit("Unexpected libcairo recipe; refusing an unsafe patch")
+          content = content.replace(old_url, new_url).replace(old_hash, new_hash)
+          recipe.write_text(content)
+          print("libcairo now uses the official cairographics.org release and its published SHA-256")
+          PY
+
       - name: Cache Termux build sources
         uses: actions/cache@v4
         with:
