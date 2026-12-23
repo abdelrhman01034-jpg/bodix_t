@@ -21,20 +21,25 @@ object TerminalEngine {
     private val activeListeners = CopyOnWriteArrayList<(Session) -> Unit>()
     @Volatile private var activeId: Int = 0
 
+    @Synchronized fun getOrCreate(context: Context): Session {
+        return active() ?: create(context.applicationContext)
+    }
+
     @Synchronized fun create(context: Context): Session {
-        val installed = TermuxBootstrap.installIfPresent(context)
-        val home = File(context.filesDir, "home").apply { mkdirs() }
+        val appContext = context.applicationContext
+        val installed = TermuxBootstrap.installIfPresent(appContext)
+        val home = File(appContext.filesDir, "home").apply { mkdirs() }
         if (installed) {
             // Use the native Termux apt/pkg database, pointed only at the BODIX-signed repository.
-            BodixPackageRepository.configure(context)
+            BodixPackageRepository.configure(appContext)
         }
-        val shell = if (installed) TermuxBootstrap.shell(context) else "/system/bin/sh"
-        val env = if (installed) TermuxBootstrap.environment(context) else arrayOf(
+        val shell = if (installed) TermuxBootstrap.shell(appContext) else "/system/bin/sh"
+        val env = if (installed) TermuxBootstrap.environment(appContext) else arrayOf(
             "HOME=${home.absolutePath}", "PATH=/system/bin:/system/xbin", "TERM=xterm-256color",
-            "LANG=C.UTF-8", "TMPDIR=${context.cacheDir.absolutePath}"
+            "LANG=C.UTF-8", "TMPDIR=${appContext.cacheDir.absolutePath}"
         )
         lateinit var session: Session
-        val client = BodixSessionClient(context.applicationContext, { changed ->
+        val client = BodixSessionClient(appContext, { changed ->
             if (changed === session.terminal) publishTranscript(session)
         }, { finished ->
             if (finished === session.terminal) {
