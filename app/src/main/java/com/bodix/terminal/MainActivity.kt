@@ -27,6 +27,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var keyboardBar: GridLayout
     private var downX = 0f
     private var downY = 0f
+    @Volatile private var startingSession = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -98,10 +99,27 @@ class MainActivity : AppCompatActivity() {
     private fun bindKey(id: Int, value: String) { findViewById<Button>(id).setOnClickListener { send(value); output.requestFocus() } }
 
     @Synchronized private fun startSession(createNew: Boolean = false) {
-        try {
-            val session = if (!createNew) TerminalEngine.active() ?: TerminalEngine.create(this) else TerminalEngine.create(this)
-            showSession(session)
-        } catch (e: Exception) { Toast.makeText(this, "Unable to start terminal: ${e.localizedMessage}", Toast.LENGTH_LONG).show() }
+        if (startingSession) return
+        startingSession = true
+        // Bootstrap extraction can involve hundreds of megabytes. Never perform it
+        // on the UI thread or Android may report an application-not-responding error.
+        Thread({
+            try {
+                val session = if (createNew) TerminalEngine.create(applicationContext)
+                    else TerminalEngine.getOrCreate(applicationContext)
+                runOnUiThread {
+                    startingSession = false
+                    if (!isFinishing && !isDestroyed) showSession(session)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    startingSession = false
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this, "Unable to start terminal: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }, "BODIX-Terminal-Init").start()
     }
 
     @Synchronized private fun showSession(session: TerminalEngine.Session) {
