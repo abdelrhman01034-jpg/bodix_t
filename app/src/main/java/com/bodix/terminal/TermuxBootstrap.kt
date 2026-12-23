@@ -1,6 +1,7 @@
 package com.bodix.terminal
 
 import android.content.Context
+import android.system.Os
 import java.io.File
 import java.util.zip.ZipFile
 
@@ -36,30 +37,38 @@ internal object TermuxBootstrap {
                     }
                 }
             }
+            // Termux bootstrap archives encode symlinks in SYMLINKS.txt as
+            // "link-target←relative-link-path". Require and validate every entry.
             val links = File(staging, "SYMLINKS.txt")
-            if (links.exists()) {
-                links.forEachLine { line ->
-                    val parts = line.split('←', limit = 2)
-                    if (parts.size == 2) {
-                        val target = File(staging, parts[1])
-                        val linkTarget = parts[0]
-                        if (target.canonicalPath.startsWith(staging.canonicalPath + File.separator)) {
-                            target.parentFile?.mkdirs()
-                            val exitCode = Runtime.getRuntime().exec(arrayOf("/system/bin/ln", "-sfn", linkTarget, target.absolutePath)).waitFor()
-                            if (exitCode != 0) throw IllegalStateException("Could not create bootstrap symlink: ${parts[1]}")
-                        }
-                    }
+            if (!links.isFile) throw IllegalStateException("Bootstrap archive has no SYMLINKS.txt")
+            var linkCount = 0
+            links.forEachLine { line ->
+                if (line.isBlank()) return@forEachLine
+                val parts = line.split('←', limit = 2)
+                if (parts.size != 2 || parts[0].isBlank() || parts[1].isBlank()) {
+                    throw IllegalStateException("Malformed bootstrap symlink entry")
                 }
-                links.delete()
+                val relativeLink = parts[1]
+                val linkFile = File(staging, relativeLink)
+                val linkPath = linkFile.canonicalPath
+                if (!linkPath.startsWith(staging.canonicalPath + File.separator)) {
+                    throw SecurityException("Invalid bootstrap symlink path")
+                }
+                linkFile.parentFile?.mkdirs()
+                Os.symlink(parts[0], linkPath)
+                linkCount++
             }
-            // ZIP archives do not preserve Unix mode bits. Match Termux installer
-            // permissions for commands and APT transport helpers.
+            if (linkCount == 0) throw IllegalStateException("Bootstrap archive contains no symlink entries")
+            links.delete()
+
+            // Match the official Termux installer: executable bootstrap files
+            // receive owner-only 0700 permissions after ZIP extraction.
             listOf("bin", "libexec", "lib/apt/apt-helper", "lib/apt/methods").forEach { path ->
                 val item = File(staging, path)
                 if (item.isDirectory) {
-                    item.walkTopDown().filter { it.isFile }.forEach { it.setExecutable(true, true) }
+                    item.walkTopDown().filter { it.isFile }.forEach { Os.chmod(it.absolutePath, 448) }
                 } else if (item.isFile) {
-                    item.setExecutable(true, true)
+                    Os.chmod(item.absolutePath, 448)
                 }
             }
             prefix.deleteRecursively()
