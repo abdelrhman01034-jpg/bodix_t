@@ -45,17 +45,22 @@ internal object TermuxBootstrap {
                         val linkTarget = parts[0]
                         if (target.canonicalPath.startsWith(staging.canonicalPath + File.separator)) {
                             target.parentFile?.mkdirs()
-                            val exitCode = Runtime.getRuntime().exec(arrayOf("/system/bin/ln", "-sfn", linkTarget, target.absolutePath)).waitFor()\n                            if (exitCode != 0) throw IllegalStateException("Could not create bootstrap symlink: ${parts[1]}")
+                            val exitCode = Runtime.getRuntime().exec(arrayOf("/system/bin/ln", "-sfn", linkTarget, target.absolutePath)).waitFor()
+                            if (exitCode != 0) throw IllegalStateException("Could not create bootstrap symlink: ${parts[1]}")
                         }
                     }
                 }
                 links.delete()
             }
-            // ZIP archives do not preserve Unix mode bits; restore executable bits
-            // for command directories while leaving libraries and data non-executable.
-            listOf("bin", "libexec").forEach { dirName ->
-                val dir = File(staging, dirName)
-                if (dir.exists()) dir.walkTopDown().filter { it.isFile }.forEach { it.setExecutable(true, false) }
+            // ZIP archives do not preserve Unix mode bits. Match Termux installer
+            // permissions for commands and APT transport helpers.
+            listOf("bin", "libexec", "lib/apt/apt-helper", "lib/apt/methods").forEach { path ->
+                val item = File(staging, path)
+                if (item.isDirectory) {
+                    item.walkTopDown().filter { it.isFile }.forEach { it.setExecutable(true, true) }
+                } else if (item.isFile) {
+                    item.setExecutable(true, true)
+                }
             }
             prefix.deleteRecursively()
             if (!staging.renameTo(prefix)) throw IllegalStateException("Could not install bootstrap")
