@@ -14,6 +14,7 @@ import android.widget.GridLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.termux.view.TerminalView
+import android.app.AlertDialog
 
 class MainActivity : AppCompatActivity() {
     private var activeSession: TerminalEngine.Session? = null
@@ -46,13 +47,11 @@ class MainActivity : AppCompatActivity() {
             closeDrawer()
             keyboardBar.visibility = if (keyboardBar.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
-        listOf(R.id.menuSettings, R.id.menuFiles, R.id.menuCode, R.id.menuPackages, R.id.menuHelp).forEach { id ->
-            findViewById<Button>(id).setOnClickListener {
-                closeDrawer()
-                val label = (it as Button).text.toString()
-                Toast.makeText(this, "$label — coming soon", Toast.LENGTH_SHORT).show()
-            }
-        }
+        findViewById<Button>(R.id.menuSettings).setOnClickListener { closeDrawer(); BodixTools.settings(this) }
+        findViewById<Button>(R.id.menuFiles).setOnClickListener { closeDrawer(); BodixTools.fileManager(this) { BodixTools.editFile(this, it) } }
+        findViewById<Button>(R.id.menuCode).setOnClickListener { closeDrawer(); BodixTools.codeEditor(this) { BodixTools.editFile(this, it) } }
+        findViewById<Button>(R.id.menuPackages).setOnClickListener { closeDrawer(); BodixTools.packages(this) { runTerminalCommand(it) } }
+        findViewById<Button>(R.id.menuHelp).setOnClickListener { closeDrawer(); BodixTools.help(this) }
         findViewById<View>(R.id.mainContent).setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; false }
@@ -138,6 +137,20 @@ class MainActivity : AppCompatActivity() {
         if (sessions.size < 2) return
         val currentIndex = sessions.indexOfFirst { it.id == activeSession?.id }
         showSession(sessions[(currentIndex + 1).mod(sessions.size)])
+    }
+
+    internal fun runTerminalCommand(command: String) {
+        val session = activeSession ?: TerminalEngine.active()
+        if (session == null || !session.alive) {
+            Toast.makeText(this, "Terminal is not ready yet", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            TerminalEngine.write(session, command + "\n")
+            output.post { output.onScreenUpdated() }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Command failed: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+        }
     }
 
     @Synchronized private fun send(value: String) {
