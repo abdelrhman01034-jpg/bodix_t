@@ -3,11 +3,8 @@ package com.bodix.terminal
 import android.app.AlertDialog
 import android.content.Context
 import android.text.InputType
-import android.view.ViewGroup
 import android.widget.EditText
-import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
 import java.io.File
 
@@ -45,7 +42,7 @@ internal object BodixTools {
                     else { runCatching { file.createNewFile() }.onSuccess { onEdit(file) }.onFailure { toast(context, it.message ?: "Cannot create file") } }
                 }
             } }
-            .setNeutralButton("Open folder") { _, _ ->
+            .setNeutralButton("New folder") { _, _ ->
                 prompt(context, "Create folder", "") { name ->
                     if (!validName(name)) toast(context, "Invalid folder name")
                     else runCatching { File(current, name).mkdirs() }.onFailure { toast(context, it.message ?: "Cannot create folder") }
@@ -80,6 +77,8 @@ internal object BodixTools {
                     .onFailure { toast(context, it.message ?: "Save failed") }
             }
             .setNeutralButton("Run in terminal") { _, _ ->
+                runCatching { target.writeText(editor.text.toString()) }
+                    .onFailure { toast(context, it.message ?: "Save failed"); return@setNeutralButton }
                 val quoted = "'" + target.absolutePath.replace("'", "'\\''") + "'"
                 val command = when (target.extension.lowercase()) {
                     "py" -> "python $quoted"
