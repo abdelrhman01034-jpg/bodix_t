@@ -52,7 +52,7 @@ object TerminalEngine {
         sessions.add(session)
         activeId = session.id
         // Start PTY immediately; TerminalView will update the dimensions when attached.
-        terminal.updateSize(100, 30, 9, 18)
+        terminal.updateSize(100, 30)
         notifyActive(session)
         return session
     }
@@ -79,6 +79,6 @@ object TerminalEngine {
         val bytes = text.toByteArray(Charsets.UTF_8)
         session.terminal.write(bytes, 0, bytes.size)
     }
-    fun resize(session: Session, rows: Int, cols: Int) { if (session.alive) session.terminal.updateSize(cols, rows, 9, 18) }
+    fun resize(session: Session, rows: Int, cols: Int) { if (session.alive) session.terminal.updateSize(cols, rows) }
     @Synchronized fun closeAll() { sessions.forEach { it.terminal.finishIfRunning(); it.alive = false; it.listeners.clear() }; sessions.clear(); activeListeners.clear(); activeId = 0 }
 }
