@@ -1,6 +1,7 @@
 package com.bodix.terminal
 
 import android.content.Context
+import android.os.Looper
 import com.termux.terminal.TerminalSession
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -20,19 +21,33 @@ object TerminalEngine {
     private val sessions = CopyOnWriteArrayList<Session>()
     private val activeListeners = CopyOnWriteArrayList<(Session) -> Unit>()
     @Volatile private var activeId: Int = 0
+    @Volatile private var bootstrapPrepared: Boolean = false
+    @Volatile private var bootstrapInstalled: Boolean = false
+
+    /** Heavy bootstrap work runs on a worker thread; TerminalSession itself must be created on main. */
+    @Synchronized fun prepare(context: Context) {
+        if (bootstrapPrepared) return
+        val appContext = context.applicationContext
+        bootstrapInstalled = TermuxBootstrap.installIfPresent(appContext)
+        if (bootstrapInstalled) BodixPackageRepository.configure(appContext)
+        bootstrapPrepared = true
+    }
 
     @Synchronized fun getOrCreate(context: Context): Session {
+        check(Looper.myLooper() == Looper.getMainLooper()) {
+            "TerminalSession must be created on the Android main thread"
+        }
         return active() ?: create(context.applicationContext)
     }
 
     @Synchronized fun create(context: Context): Session {
-        val appContext = context.applicationContext
-        val installed = TermuxBootstrap.installIfPresent(appContext)
-        val home = File(appContext.filesDir, "home").apply { mkdirs() }
-        if (installed) {
-            // Use the native Termux apt/pkg database, pointed only at the BODIX-signed repository.
-            BodixPackageRepository.configure(appContext)
+        check(Looper.myLooper() == Looper.getMainLooper()) {
+            "TerminalSession must be created on the Android main thread"
         }
+        check(bootstrapPrepared) { "Terminal bootstrap has not been prepared" }
+        val appContext = context.applicationContext
+        val installed = bootstrapInstalled
+        val home = File(appContext.filesDir, "home").apply { mkdirs() }
         val shell = if (installed) TermuxBootstrap.shell(appContext) else "/system/bin/sh"
         val env = if (installed) TermuxBootstrap.environment(appContext) else arrayOf(
             "HOME=${home.absolutePath}", "PATH=/system/bin:/system/xbin", "TERM=xterm-256color",
