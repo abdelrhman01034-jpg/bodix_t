@@ -32,7 +32,9 @@ class FloatingTerminalService : Service() {
     companion object {
         private const val CHANNEL_ID = "bodix_terminal_channel"
         private const val NOTIFICATION_ID = 1001
-        private const val ACTION_STOP_SERVICE = "com.bodix.terminal.ACTION_STOP"
+        const val ACTION_STOP_SERVICE = "com.bodix.terminal.ACTION_STOP"
+        const val ACTION_KEEP_ALIVE = "com.bodix.terminal.ACTION_KEEP_ALIVE"
+        const val ACTION_SHOW_FLOATING = "com.bodix.terminal.ACTION_SHOW_FLOATING"
         private const val DRAG_THRESHOLD_PX = 10
     }
 
@@ -62,18 +64,25 @@ class FloatingTerminalService : Service() {
         createNotificationChannel()
         startForegroundServiceNotification()
 
-        if (!Settings.canDrawOverlays(this)) {
-            stopSelf()
-            return
-        }
-
-        setupFloatingWindow()
+        // Keep the PTY owner alive even when the optional overlay permission is absent.
+        // The foreground notification is the background-lifetime anchor, not the bubble.
+        startPersistentShell()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP_SERVICE) {
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP_SERVICE -> {
+                TerminalEngine.closeAll()
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_SHOW_FLOATING -> {
+                if (!Settings.canDrawOverlays(this)) {
+                    android.widget.Toast.makeText(this, "Allow display over other apps to use the floating terminal.", android.widget.Toast.LENGTH_LONG).show()
+                } else if (!isAddedToWindow) {
+                    setupFloatingWindow()
+                }
+            }
         }
         return START_STICKY
     }
@@ -146,6 +155,7 @@ class FloatingTerminalService : Service() {
 
     @SuppressLint("InflateParams")
     private fun setupFloatingWindow() {
+        if (isAddedToWindow) return
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         floatingView = LayoutInflater.from(this).inflate(R.layout.floating_bubble, null)
 
@@ -170,8 +180,6 @@ class FloatingTerminalService : Service() {
         btnClose = floatingView.findViewById(R.id.btnClose)
 
         tvOutput.setTerminalViewClient(BodixTerminalViewClient(this, tvOutput))
-        startPersistentShell()
-
         setupDragAndClickListeners()
         setupTerminalControls()
 
@@ -249,6 +257,7 @@ class FloatingTerminalService : Service() {
         }
 
         btnClose.setOnClickListener {
+            TerminalEngine.closeAll()
             stopSelf()
         }
 
