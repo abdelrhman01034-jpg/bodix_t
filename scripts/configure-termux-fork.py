@@ -13,11 +13,11 @@ text = path.read_text()
 
 
 def replace_property(source: str, name: str, value: str) -> str:
-    # Accept plain assignments, optional export/readonly/declare prefixes,
-    # and harmless whitespace differences in upstream properties.sh.
+    # Accept plain assignments and optional export/readonly/declare prefixes,
+    # while allowing whitespace differences in upstream properties.sh.
     pattern = re.compile(
-        rf"(?m)^(?P<prefix>\\s*(?:(?:export|readonly)\\s+|declare\\s+-x\\s+)*)"
-        rf"{re.escape(name)}\\s*=.*$"
+        rf"(?m)^(?P<prefix>\s*(?:(?:export|readonly)\s+|declare\s+-x\s+)*)"
+        rf"{re.escape(name)}\s*=.*$"
     )
     matches = list(pattern.finditer(source))
     if len(matches) != 1:
@@ -27,10 +27,10 @@ def replace_property(source: str, name: str, value: str) -> str:
             for index, line in enumerate(lines)
             if name in line
         ]
-        nearby = "\\n".join(candidates[:12]) or "  (no lines containing the variable name)"
+        nearby = "\n".join(candidates[:12]) or "  (no lines containing the variable name)"
         raise SystemExit(
             f"Expected exactly one active {name} definition in {path}, found {len(matches)}. "
-            f"Nearby matching lines:\\n{nearby}"
+            f"Nearby matching lines:\n{nearby}"
         )
     match = matches[0]
     replacement = f"{match.group('prefix')}{name}={value}"
