@@ -6,6 +6,8 @@ BODIX is a Termux-derived Android terminal experience with its own application i
 
 - Uses the official Termux `terminal-view` / `terminal-emulator` libraries for VT rendering, keyboard input, scrollback, text selection, ANSI colours, alternate screen support and terminal sessions.
 - Uses the official Termux `TerminalSession` PTY implementation. The main terminal and floating terminal attach to the same process-wide session objects.
+- Starts a foreground terminal service when BODIX opens. The service owns the process lifetime and notification while the app is in the background; overlay permission is needed only for the optional floating bubble, not for keeping shell sessions active.
+- The service is configured not to stop when the app task is swiped away. As with Termux, Android force-stop, reboot, or killing the app process can end live shell processes; a restarted service cannot resurrect a process that Android already killed.
 - Builds the Termux bootstrap and package recipes from the official `termux/termux-packages` source with the BODIX Android identity `com.bodix.terminal`.
 - The native Termux `apt`, `dpkg`, and `pkg` tools are used in the same BODIX prefix and share one package database. Debian/PRoot is not used as a substitute package manager.
 - BODIX's APT sources are separately rebuilt and signed for the upstream `main`, `root`, and `x11` channels. The `root-repo` and `x11-repo` setup packages are patched to point to BODIX. Official `com.termux` binary repositories are never used because their binaries embed different app data paths.
