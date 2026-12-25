@@ -344,7 +344,11 @@ class FloatingTerminalService : Service() {
                     mainHandler.post {
                         try {
                             val session = TerminalEngine.getOrCreate(applicationContext)
-                            attachSession(session)
+                            // The service also runs in keep-alive-only mode. In that mode
+                            // no floating layout exists yet, so never touch the lateinit
+                            // TerminalView until the overlay has actually been created.
+                            terminalSession = session
+                            if (isAddedToWindow) attachSession(session)
                         } catch (e: Exception) {
                             android.util.Log.e("BODIX", "Unable to create terminal session", e)
                         } finally {
