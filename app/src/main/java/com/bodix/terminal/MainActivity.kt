@@ -39,6 +39,7 @@ class MainActivity : AppCompatActivity() {
         drawer = findViewById(R.id.sideDrawer)
         scrim = findViewById(R.id.drawerScrim)
         keyboardBar = findViewById(R.id.keyboardBar)
+        output.setOnClickListener { showTerminalKeyboard() }
         startSession()
         findViewById<Button>(R.id.btnMenu).setOnClickListener { toggleDrawer() }
         scrim.setOnClickListener { closeDrawer() }
@@ -91,6 +92,12 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.keyKeyboard).setOnClickListener { output.requestFocus(); (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(output, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT) }
     }
 
+    private fun showTerminalKeyboard() {
+        output.requestFocus()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        imm.showSoftInput(output, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+    }
+
     private fun openDrawer() { drawer.visibility = View.VISIBLE; scrim.visibility = View.VISIBLE }
     private fun closeDrawer() { drawer.visibility = View.GONE; scrim.visibility = View.GONE }
     private fun toggleDrawer() { if (drawer.visibility == View.VISIBLE) closeDrawer() else openDrawer() }
@@ -129,6 +136,7 @@ class MainActivity : AppCompatActivity() {
         output.setTerminalViewClient(BodixTerminalViewClient(this, output, { ctrlArmed }, { altArmed }, { ctrlArmed = false; altArmed = false }))
         output.attachSession(session.terminal)
         output.requestFocus()
+        output.post { showTerminalKeyboard() }
         sessionLabel.text = "SESSION ${session.id}  •  ${TerminalEngine.all().count { it.alive }} OPEN  •  TAP TO SWITCH"
     }
 
