@@ -16,7 +16,7 @@ def replace_property(source: str, name: str, value: str) -> str:
     # Accept plain assignments and optional export/readonly/declare prefixes,
     # while allowing whitespace differences in upstream properties.sh.
     pattern = re.compile(
-        rf"(?m)^(?P<prefix>\s*(?:(?:export|readonly)\s+|declare\s+-x\s+)*)"
+        rf"(?m)^(?P<prefix>[ \t]*(?:(?:export|readonly)\s+|declare\s+-x\s+)*)"
         rf"{re.escape(name)}\s*=.*$"
     )
     matches = list(pattern.finditer(source))
