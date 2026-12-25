@@ -97,7 +97,9 @@ internal object TermuxBootstrap {
             "PATH=$prefix/bin:/system/bin:/system/xbin", "LD_LIBRARY_PATH=$prefix/lib",
             "LANG=en_US.UTF-8", "TMPDIR=$tmp", "SHELL=$prefix/bin/bash",
             "ANDROID_ROOT=/system", "ANDROID_DATA=/data",
-            "TERM=xterm-256color", "COLORTERM=truecolor"
+            "TERM=xterm-256color", "COLORTERM=truecolor",
+            // A familiar Termux-style shell prompt with a visible command marker.
+            "PS1=\\[\\e[1;32m\\]~\\[\\e[0m\\] \\$ "
         )
         val termuxExec = File(prefix, "lib/libtermux-exec.so")
         if (termuxExec.exists()) values.add("LD_PRELOAD=${termuxExec.absolutePath}")
