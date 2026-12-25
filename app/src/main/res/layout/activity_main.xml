@@ -177,7 +177,6 @@
                 android:background="#70434A"
                 android:layout_marginVertical="10dp" />
             <Button android:id="@+id/menuHome" style="@style/DrawerItem" android:text="⌂   Home" />
-            <Button android:id="@+id/btnNewSessionDrawer" style="@style/DrawerItem" android:text="＋   New Session" android:onClick="unused" android:visibility="gone" />
             <Button android:id="@+id/menuKeyboard" style="@style/DrawerItem" android:text="⌨   Keyboard" />
             <Button android:id="@+id/menuSettings" style="@style/DrawerItem" android:text="⚙   Settings" />
             <Button android:id="@+id/menuFiles" style="@style/DrawerItem" android:text="▣   File Manager" />
