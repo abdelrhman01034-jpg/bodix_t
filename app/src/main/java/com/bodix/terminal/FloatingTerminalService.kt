@@ -56,6 +56,8 @@ class FloatingTerminalService : Service() {
     private var unsubscribeActive: (() -> Unit)? = null
     private var isAddedToWindow = false
     @Volatile private var creatingSession = false
+    private var floatingCtrlArmed = false
+    private var floatingAltArmed = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -179,7 +181,7 @@ class FloatingTerminalService : Service() {
         btnMinimize = floatingView.findViewById(R.id.btnMinimize)
         btnClose = floatingView.findViewById(R.id.btnClose)
 
-        tvOutput.setTerminalViewClient(BodixTerminalViewClient(this, tvOutput))
+        tvOutput.setTerminalViewClient(BodixTerminalViewClient(this, tvOutput, { floatingCtrlArmed }, { floatingAltArmed }, { floatingCtrlArmed = false; floatingAltArmed = false }))
         setupDragAndClickListeners()
         setupTerminalControls()
 
@@ -258,12 +260,51 @@ class FloatingTerminalService : Service() {
         }
 
         btnClose.setOnClickListener {
-            TerminalEngine.closeAll()
-            stopSelf()
+            // Close only the floating window. Keep the background service and PTY sessions alive.
+            if (isAddedToWindow) {
+                windowManager.removeView(floatingView)
+                isAddedToWindow = false
+                unsubscribeOutput?.invoke()
+                unsubscribeOutput = null
+                terminalSession = null
+            }
         }
 
-        btnClear.setOnClickListener {
-            terminalSession?.let { session -> try { TerminalEngine.write(session, "\u000c") } catch (_: Exception) { } }
+        btnClear.setOnClickListener { sendFloating("\u000c") }
+        bindFloatingKey(R.id.floatEsc, "\u001b")
+        bindFloatingKey(R.id.floatTab, "\t")
+        bindFloatingKey(R.id.floatUp, "\u001b[A")
+        bindFloatingKey(R.id.floatDown, "\u001b[B")
+        bindFloatingKey(R.id.floatLeft, "\u001b[D")
+        bindFloatingKey(R.id.floatRight, "\u001b[C")
+        bindFloatingKey(R.id.floatHome, "\u001b[H")
+        bindFloatingKey(R.id.floatEnd, "\u001b[F")
+        bindFloatingKey(R.id.floatPgUp, "\u001b[5~")
+        bindFloatingKey(R.id.floatPgDn, "\u001b[6~")
+        floatingView.findViewById<Button>(R.id.floatCtrl).setOnClickListener { floatingCtrlArmed = !floatingCtrlArmed }
+        floatingView.findViewById<Button>(R.id.floatAlt).setOnClickListener { floatingAltArmed = !floatingAltArmed }
+    }
+
+    private fun bindFloatingKey(id: Int, value: String) {
+        floatingView.findViewById<Button>(id).setOnClickListener { sendFloating(value) }
+    }
+
+    private fun sendFloating(value: String) {
+        val session = terminalSession ?: TerminalEngine.active() ?: return
+        try {
+            var data = value
+            if (floatingCtrlArmed && data.length == 1) {
+                data = (data[0].code and 0x1f).toChar().toString()
+                floatingCtrlArmed = false
+            }
+            if (floatingAltArmed) {
+                data = "\u001b$data"
+                floatingAltArmed = false
+            }
+            TerminalEngine.write(session, data)
+            tvOutput.post { tvOutput.onScreenUpdated() }
+        } catch (e: Exception) {
+            android.util.Log.e("BODIX", "Floating terminal input failed", e)
         }
     }
 
@@ -322,7 +363,7 @@ class FloatingTerminalService : Service() {
         if (terminalSession?.id == session.id) return
         unsubscribeOutput?.invoke()
         terminalSession = session
-        tvOutput.setTerminalViewClient(BodixTerminalViewClient(this, tvOutput))
+        tvOutput.setTerminalViewClient(BodixTerminalViewClient(this, tvOutput, { floatingCtrlArmed }, { floatingAltArmed }, { floatingCtrlArmed = false; floatingAltArmed = false }))
         tvOutput.attachSession(session.terminal)
         unsubscribeOutput = TerminalEngine.subscribe(session) { mainHandler.post { if (terminalSession?.id == session.id) tvOutput.onScreenUpdated() } }
     }
