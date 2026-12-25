@@ -55,7 +55,6 @@ class MainActivity : AppCompatActivity() {
             keyboardBar.visibility = if (keyboardBar.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
         findViewById<Button>(R.id.menuSettings).setOnClickListener { closeDrawer(); BodixTools.settings(this) }
-        findViewById<Button>(R.id.menuFiles).setOnClickListener { closeDrawer(); BodixTools.fileManager(this) { BodixTools.editFile(this, it) } }
         findViewById<Button>(R.id.menuCode).setOnClickListener { closeDrawer(); BodixTools.codeEditor(this) { BodixTools.editFile(this, it) } }
         findViewById<Button>(R.id.menuPackages).setOnClickListener { closeDrawer(); BodixTools.packages(this) { runTerminalCommand(it) } }
         findViewById<Button>(R.id.menuHelp).setOnClickListener { closeDrawer(); BodixTools.help(this) }
@@ -191,7 +190,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::output.isInitialized) output.onScreenUpdated()
+        if (::output.isInitialized) {
+            output.onScreenUpdated()
+            // Bring up the software keyboard whenever the terminal screen is resumed.
+            output.post { showTerminalKeyboard() }
+        }
     }
 
     override fun onDestroy() {
