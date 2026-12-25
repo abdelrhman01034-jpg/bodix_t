@@ -13,6 +13,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  package-source:
+    name: Package complete BODIX source ZIP
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact revision
+        uses: actions/checkout@v4
+      - name: Create and verify source ZIP
+        run: |
+          git archive --format=zip --prefix=BODIX/ HEAD -o BODIX-UPDATED-SOURCE.zip
+          unzip -t BODIX-UPDATED-SOURCE.zip
+          sha256sum BODIX-UPDATED-SOURCE.zip
+      - name: Upload source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: BODIX-UPDATED-SOURCE
+          path: BODIX-UPDATED-SOURCE.zip
+          if-no-files-found: error
+          retention-days: 30
+
   bootstrap:
     name: Build BODIX ARM64 bootstrap
     runs-on: ubuntu-latest
