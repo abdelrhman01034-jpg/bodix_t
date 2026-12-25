@@ -185,6 +185,7 @@ class FloatingTerminalService : Service() {
 
         windowManager.addView(floatingView, layoutParams)
         isAddedToWindow = true
+        TerminalEngine.active()?.let { attachSession(it) }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -292,7 +293,7 @@ class FloatingTerminalService : Service() {
 
     private fun startPersistentShell() {
         unsubscribeActive = TerminalEngine.observeActive { session ->
-            mainHandler.post { attachSession(session) }
+            mainHandler.post { if (isAddedToWindow) attachSession(session) }
         }
         if (TerminalEngine.active() == null && !creatingSession) {
             creatingSession = true
