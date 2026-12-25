@@ -21,7 +21,9 @@ jobs:
         uses: actions/checkout@v4
       - name: Create and verify source ZIP
         run: |
-          git archive --format=zip --prefix=BODIX/ HEAD -o BODIX-UPDATED-SOURCE.zip
+          mkdir -p package/BODIX
+          git archive --format=tar HEAD | tar -xf - --exclude='BODIX-UPDATED-SOURCE.zip' -C package/BODIX
+          (cd package && zip -qr ../BODIX-UPDATED-SOURCE.zip BODIX)
           unzip -t BODIX-UPDATED-SOURCE.zip
           sha256sum BODIX-UPDATED-SOURCE.zip
       - name: Upload source ZIP
@@ -40,9 +42,32 @@ jobs:
       - name: Checkout BODIX
         uses: actions/checkout@v4
 
-      - name: Checkout official Termux package recipes
+      - name: Free runner disk space and report capacity
+        shell: bash
         run: |
-          git clone --depth 1 https://github.com/termux/termux-packages.git /tmp/termux-packages
+          set -Eeuo pipefail
+          echo "Disk space before cleanup:"
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell /usr/local/share/chromium
+          sudo apt-get clean
+          docker system prune -af --volumes || true
+          echo "Disk space after cleanup:"
+          df -h
+
+      - name: Checkout official Termux package recipes
+        env:
+          TERMUX_PACKAGES_REF: ${{ vars.TERMUX_PACKAGES_REF }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REF="${TERMUX_PACKAGES_REF:-master}"
+          echo "Checking out termux/termux-packages ref: $REF"
+          mkdir -p /tmp/termux-packages
+          git -C /tmp/termux-packages init
+          git -C /tmp/termux-packages remote add origin https://github.com/termux/termux-packages.git
+          git -C /tmp/termux-packages fetch --depth 1 origin "$REF"
+          git -C /tmp/termux-packages checkout --detach FETCH_HEAD
+          echo "Termux package recipes commit: $(git -C /tmp/termux-packages rev-parse HEAD)"
           chmod 0777 /tmp/termux-packages
           mkdir -p "$HOME/.termux-build"
 
