@@ -111,11 +111,20 @@ class MainActivity : AppCompatActivity() {
         // on the UI thread or Android may report an application-not-responding error.
         Thread({
             try {
-                val session = if (createNew) TerminalEngine.create(applicationContext)
-                    else TerminalEngine.getOrCreate(applicationContext)
+                // Bootstrap extraction/configuration is disk-heavy and stays off the UI thread.
+                TerminalEngine.prepare(applicationContext)
                 runOnUiThread {
-                    startingSession = false
-                    if (!isFinishing && !isDestroyed) showSession(session)
+                    try {
+                        val session = if (createNew) TerminalEngine.create(applicationContext)
+                            else TerminalEngine.getOrCreate(applicationContext)
+                        startingSession = false
+                        if (!isFinishing && !isDestroyed) showSession(session)
+                    } catch (e: Exception) {
+                        startingSession = false
+                        if (!isFinishing && !isDestroyed) {
+                            Toast.makeText(this, "Unable to create terminal: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
