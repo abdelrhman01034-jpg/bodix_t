@@ -179,7 +179,6 @@
             <Button android:id="@+id/menuHome" style="@style/DrawerItem" android:text="⌂   Home" />
             <Button android:id="@+id/menuKeyboard" style="@style/DrawerItem" android:text="⌨   Keyboard" />
             <Button android:id="@+id/menuSettings" style="@style/DrawerItem" android:text="⚙   Settings" />
-            <Button android:id="@+id/menuFiles" style="@style/DrawerItem" android:text="▣   File Manager" />
             <Button android:id="@+id/menuCode" style="@style/DrawerItem" android:text="‹ ›   Code Editor" />
             <Button android:id="@+id/menuPackages" style="@style/DrawerItem" android:text="□   Packages" />
             <Button android:id="@+id/menuHelp" style="@style/DrawerItem" android:text="Help" />
