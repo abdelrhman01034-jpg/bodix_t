@@ -29,7 +29,10 @@ object TerminalEngine {
         if (bootstrapPrepared) return
         val appContext = context.applicationContext
         bootstrapInstalled = TermuxBootstrap.installIfPresent(appContext)
-        if (bootstrapInstalled) BodixPackageRepository.configure(appContext)
+        check(bootstrapInstalled) {
+            "The ARM64 Termux bootstrap could not be installed. Refusing to start a misleading system-shell fallback."
+        }
+        BodixPackageRepository.configure(appContext)
         bootstrapPrepared = true
     }
 
