@@ -2,52 +2,160 @@ name: BODIX Android build
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, "fix/**" ]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: bodix-android-arm64
-  cancel-in-progress: false
+  group: bodix-android-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  package-source:
+    name: Package complete BODIX source ZIP
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact revision
+        uses: actions/checkout@v4
+      - name: Create and verify source ZIP
+        run: |
+          mkdir -p package/BODIX
+          git archive --format=tar HEAD | tar -xf - --exclude='BODIX-UPDATED-SOURCE.zip' -C package/BODIX
+          (cd package && zip -qr ../BODIX-UPDATED-SOURCE.zip BODIX)
+          unzip -t BODIX-UPDATED-SOURCE.zip
+          sha256sum BODIX-UPDATED-SOURCE.zip
+      - name: Upload source ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: BODIX-UPDATED-SOURCE
+          path: BODIX-UPDATED-SOURCE.zip
+          if-no-files-found: error
+          retention-days: 30
+
   bootstrap:
     name: Build BODIX ARM64 bootstrap
     runs-on: ubuntu-latest
     timeout-minutes: 240
-
     steps:
       - name: Checkout BODIX
         uses: actions/checkout@v4
 
-      - name: Checkout official Termux package recipes
+      - name: Free runner disk space and report capacity
+        shell: bash
         run: |
-          git clone --depth 1 https://github.com/termux/termux-packages.git /tmp/termux-packages
+          set -Eeuo pipefail
+          echo "Disk space before cleanup:"
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell /usr/local/share/chromium
+          sudo apt-get clean
+          docker system prune -af --volumes || true
+          echo "Disk space after cleanup:"
+          df -h
+
+      - name: Checkout official Termux package recipes
+        env:
+          TERMUX_PACKAGES_REF: ${{ vars.TERMUX_PACKAGES_REF }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REF="${TERMUX_PACKAGES_REF:-master}"
+          echo "Checking out termux/termux-packages ref: $REF"
+          mkdir -p /tmp/termux-packages
+          git -C /tmp/termux-packages init
+          git -C /tmp/termux-packages remote add origin https://github.com/termux/termux-packages.git
+          git -C /tmp/termux-packages fetch --depth 1 origin "$REF"
+          git -C /tmp/termux-packages checkout --detach FETCH_HEAD
+          echo "Termux package recipes commit: $(git -C /tmp/termux-packages rev-parse HEAD)"
+          chmod 0777 /tmp/termux-packages
+          mkdir -p "$HOME/.termux-build"
+
+      - name: Fix ed configure patch for POSIX shell
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          patch = Path("/tmp/termux-packages/packages/ed/configure.patch")
+          text = patch.read_text()
+          replacements = {
+              "+CC?=gcc": "+CC=${CC:-gcc}",
+              "+CPPFLAGS?=": "+CPPFLAGS=${CPPFLAGS:-}",
+              "+CFLAGS?='-Wall -W -O2'": "+CFLAGS=${CFLAGS:--Wall -W -O2}",
+              "+LDFLAGS?=": "+LDFLAGS=${LDFLAGS:-}",
+          }
+          for old, new in replacements.items():
+              if text.count(old) != 1:
+                  raise SystemExit(f"Expected exactly one {old!r} in ed configure.patch")
+              text = text.replace(old, new)
+          patch.write_text(text)
+          print("Fixed ed configure.patch: use POSIX shell defaults instead of make '?=' syntax")
+          PY
+
+      - name: Use verified upstream Cairo release archive
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          recipe = Path("/tmp/termux-packages/packages/libcairo/build.sh")
+          content = recipe.read_text()
+          old_url = 'TERMUX_PKG_SRCURL="https://gitlab.freedesktop.org/cairo/cairo/-/archive/${TERMUX_PKG_VERSION}/cairo-${TERMUX_PKG_VERSION}.tar.bz2"'
+          new_url = 'TERMUX_PKG_SRCURL="https://cairographics.org/releases/cairo-${TERMUX_PKG_VERSION}.tar.xz"'
+          old_hash = "TERMUX_PKG_SHA256=42b785e00ef97a687c9e32ad26dde55b4371215c0ee20b39cab63294a9fe8f0c"
+          new_hash = "TERMUX_PKG_SHA256=1c767308174337a74694da0f3ec069c271452163a1ef4540964c50c301f157d4"
+          if content.count(old_url) != 1 or content.count(old_hash) != 1:
+              raise SystemExit("Unexpected libcairo recipe; refusing an unsafe patch")
+          content = content.replace(old_url, new_url).replace(old_hash, new_hash)
+          recipe.write_text(content)
+          print("libcairo now uses the official cairographics.org release and its published SHA-256")
+          PY
+
+      - name: Cache Termux build sources
+        uses: actions/cache@v4
+        with:
+          path: ~/.termux-build
+          key: ${{ runner.os }}-termux-aarch64-${{ hashFiles('scripts/configure-termux-fork.py') }}
+          restore-keys: |
+            ${{ runner.os }}-termux-aarch64-
 
       - name: Configure Termux build system for BODIX
         run: |
-          python3 scripts/configure-termux-fork.py \
-            /tmp/termux-packages/scripts/properties.sh
+          python3 scripts/configure-termux-fork.py /tmp/termux-packages/scripts/properties.sh
+
+      - name: Fix bootstrap archive output permissions
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          script = Path("/tmp/termux-packages/scripts/build-bootstraps.sh")
+          content = script.read_text()
+          old = 'mv -f "${BOOTSTRAP_TMPDIR}/bootstrap-${1}.zip" "$TERMUX_PACKAGES_DIRECTORY/"'
+          new = 'mv -f "${BOOTSTRAP_TMPDIR}/bootstrap-${1}.zip" "${TERMUX_TOPDIR}/"'
+          if content.count(old) != 1:
+              raise SystemExit("Unexpected build-bootstraps.sh output command; refusing unsafe patch")
+          script.write_text(content.replace(old, new))
+          print("Bootstrap archive will be written to the mounted build-cache volume")
+          PY
 
       - name: Build ARM64 bootstrap
         shell: bash
         run: |
           set -Eeuo pipefail
           cd /tmp/termux-packages
-
+          export TERMUX_DOCKER_RUN_EXTRA_ARGS="--volume $HOME/.termux-build:/home/builder/.termux-build"
           ./scripts/run-docker.sh ./scripts/build-bootstraps.sh \
-            --architectures aarch64
+            --architectures aarch64 \
+            --add python,nodejs,git,openssh,proot
 
-          mkdir -p "$GITHUB_WORKSPACE/app/src/main/assets"
-
-          archive="bootstrap-aarch64.zip"
+          archive="$HOME/.termux-build/bootstrap-aarch64.zip"
           test -s "$archive"
           unzip -Z1 "$archive" | grep -Eq '(^|/)bin/bash$'
           unzip -Z1 "$archive" | grep -Eq '(^|/)bin/apt$'
           unzip -Z1 "$archive" | grep -Eq '(^|/)bin/pkg$'
 
+          mkdir -p "$GITHUB_WORKSPACE/app/src/main/assets"
           cp "$archive" "$GITHUB_WORKSPACE/app/src/main/assets/"
 
       - name: Configure optional BODIX package repository
@@ -58,38 +166,24 @@ jobs:
         run: |
           set -Eeuo pipefail
           mkdir -p app/src/main/assets
-
           if [[ -z "$BODIX_APT_SIGNING_PRIVATE_KEY" ]]; then
             echo "::notice::APT signing key not configured. APK will be built without the custom repository."
             exit 0
           fi
-
           mkdir -m 700 -p "$RUNNER_TEMP/bodix-gnupg"
           export GNUPGHOME="$RUNNER_TEMP/bodix-gnupg"
-
-          printf '%s\n' "$BODIX_APT_SIGNING_PRIVATE_KEY" \
-            > "$RUNNER_TEMP/bodix-private.asc"
-
+          printf '%s\n' "$BODIX_APT_SIGNING_PRIVATE_KEY" > "$RUNNER_TEMP/bodix-private.asc"
           if [[ -n "$BODIX_APT_SIGNING_PASSPHRASE" ]]; then
-            gpg --batch --pinentry-mode loopback \
-              --passphrase "$BODIX_APT_SIGNING_PASSPHRASE" \
-              --import "$RUNNER_TEMP/bodix-private.asc"
+            gpg --batch --pinentry-mode loopback --passphrase "$BODIX_APT_SIGNING_PASSPHRASE" --import "$RUNNER_TEMP/bodix-private.asc"
           else
             gpg --batch --import "$RUNNER_TEMP/bodix-private.asc"
           fi
-
-          FPR="$(gpg --batch --with-colons --list-secret-keys |
-            awk -F: '$1=="fpr" {print $10; exit}')"
+          FPR="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr" {print $10; exit}')"
           test -n "$FPR"
-
-          gpg --batch --export "$FPR" \
-            > app/src/main/assets/bodix-archive-keyring.gpg
-
+          gpg --batch --export "$FPR" > app/src/main/assets/bodix-archive-keyring.gpg
           OWNER="${GITHUB_REPOSITORY%%/*}"
           REPO="${GITHUB_REPOSITORY#*/}"
-
-          printf 'https://%s.github.io/%s/apt\n' "$OWNER" "$REPO" \
-            > app/src/main/assets/bodix-repo-url.txt
+          printf 'https://%s.github.io/%s/apt\n' "$OWNER" "$REPO" > app/src/main/assets/bodix-repo-url.txt
 
       - name: Upload runtime assets
         uses: actions/upload-artifact@v4
@@ -104,7 +198,6 @@ jobs:
     needs: bootstrap
     runs-on: ubuntu-latest
     timeout-minutes: 45
-
     steps:
       - name: Checkout BODIX
         uses: actions/checkout@v4
@@ -124,19 +217,45 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.6'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK components
+      - name: Configure preinstalled Android SDK
+        shell: bash
         run: |
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          set -Eeuo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [[ ! -d "$SDK_ROOT" ]]; then
+            echo "::error::Android SDK directory not found: $SDK_ROOT"
+            exit 1
+          fi
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -perm /111 2>/dev/null | sort -V | tail -n 1)"
+          if [[ -z "$SDKMANAGER" ]]; then
+            echo "::error::sdkmanager was not found under $SDK_ROOT/cmdline-tools"
+            find "$SDK_ROOT" -maxdepth 4 -type f -name sdkmanager -print || true
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "Using Android SDK manager: $SDKMANAGER"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Verify Gradle wrapper
+        run: |
+          test -s gradle/wrapper/gradle-wrapper.jar.base64
+          grep -q 'gradle-8.6-bin.zip' gradle/wrapper/gradle-wrapper.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon --version
 
       - name: Build debug APK
+        run: ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Verify ARM64 APK
         run: |
-          gradle assembleDebug --stacktrace
+          APK="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK"
+          unzip -l "$APK" | grep -q 'assets/bootstrap-aarch64.zip'
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

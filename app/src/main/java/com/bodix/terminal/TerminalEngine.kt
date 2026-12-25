@@ -1,6 +1,7 @@
 package com.bodix.terminal
 
 import android.content.Context
+import android.os.Looper
 import com.termux.terminal.TerminalSession
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -20,21 +21,43 @@ object TerminalEngine {
     private val sessions = CopyOnWriteArrayList<Session>()
     private val activeListeners = CopyOnWriteArrayList<(Session) -> Unit>()
     @Volatile private var activeId: Int = 0
+    @Volatile private var bootstrapPrepared: Boolean = false
+    @Volatile private var bootstrapInstalled: Boolean = false
+
+    /** Heavy bootstrap work runs on a worker thread; TerminalSession itself must be created on main. */
+    @Synchronized fun prepare(context: Context) {
+        if (bootstrapPrepared) return
+        val appContext = context.applicationContext
+        bootstrapInstalled = TermuxBootstrap.installIfPresent(appContext)
+        check(bootstrapInstalled) {
+            "The ARM64 Termux bootstrap could not be installed. Refusing to start a misleading system-shell fallback."
+        }
+        BodixPackageRepository.configure(appContext)
+        bootstrapPrepared = true
+    }
+
+    @Synchronized fun getOrCreate(context: Context): Session {
+        check(Looper.myLooper() == Looper.getMainLooper()) {
+            "TerminalSession must be created on the Android main thread"
+        }
+        return active() ?: create(context.applicationContext)
+    }
 
     @Synchronized fun create(context: Context): Session {
-        val installed = TermuxBootstrap.installIfPresent(context)
-        val home = File(context.filesDir, "home").apply { mkdirs() }
-        if (installed) {
-            // Use the native Termux apt/pkg database, pointed only at the BODIX-signed repository.
-            BodixPackageRepository.configure(context)
+        check(Looper.myLooper() == Looper.getMainLooper()) {
+            "TerminalSession must be created on the Android main thread"
         }
-        val shell = if (installed) TermuxBootstrap.shell(context) else "/system/bin/sh"
-        val env = if (installed) TermuxBootstrap.environment(context) else arrayOf(
+        check(bootstrapPrepared) { "Terminal bootstrap has not been prepared" }
+        val appContext = context.applicationContext
+        val installed = bootstrapInstalled
+        val home = File(appContext.filesDir, "home").apply { mkdirs() }
+        val shell = if (installed) TermuxBootstrap.shell(appContext) else "/system/bin/sh"
+        val env = if (installed) TermuxBootstrap.environment(appContext) else arrayOf(
             "HOME=${home.absolutePath}", "PATH=/system/bin:/system/xbin", "TERM=xterm-256color",
-            "LANG=C.UTF-8", "TMPDIR=${context.cacheDir.absolutePath}"
+            "LANG=C.UTF-8", "TMPDIR=${appContext.cacheDir.absolutePath}"
         )
         lateinit var session: Session
-        val client = BodixSessionClient(context.applicationContext, { changed ->
+        val client = BodixSessionClient(appContext, { changed ->
             if (changed === session.terminal) publishTranscript(session)
         }, { finished ->
             if (finished === session.terminal) {
@@ -47,7 +70,7 @@ object TerminalEngine {
         sessions.add(session)
         activeId = session.id
         // Start PTY immediately; TerminalView will update the dimensions when attached.
-        terminal.updateSize(100, 30, 9, 18)
+        terminal.updateSize(100, 30)
         notifyActive(session)
         return session
     }
@@ -74,6 +97,6 @@ object TerminalEngine {
         val bytes = text.toByteArray(Charsets.UTF_8)
         session.terminal.write(bytes, 0, bytes.size)
     }
-    fun resize(session: Session, rows: Int, cols: Int) { if (session.alive) session.terminal.updateSize(cols, rows, 9, 18) }
+    fun resize(session: Session, rows: Int, cols: Int) { if (session.alive) session.terminal.updateSize(cols, rows) }
     @Synchronized fun closeAll() { sessions.forEach { it.terminal.finishIfRunning(); it.alive = false; it.listeners.clear() }; sessions.clear(); activeListeners.clear(); activeId = 0 }
 }

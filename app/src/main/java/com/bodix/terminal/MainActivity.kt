@@ -14,6 +14,7 @@ import android.widget.GridLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.termux.view.TerminalView
+import android.app.AlertDialog
 
 class MainActivity : AppCompatActivity() {
     private var activeSession: TerminalEngine.Session? = null
@@ -27,6 +28,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var keyboardBar: GridLayout
     private var downX = 0f
     private var downY = 0f
+    @Volatile private var startingSession = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,6 +39,13 @@ class MainActivity : AppCompatActivity() {
         drawer = findViewById(R.id.sideDrawer)
         scrim = findViewById(R.id.drawerScrim)
         keyboardBar = findViewById(R.id.keyboardBar)
+        output.setOnClickListener { showTerminalKeyboard() }
+        // Start the foreground session keeper while the activity is visible.
+        // This does not require overlay permission; FLOAT remains an optional surface.
+        ContextCompat.startForegroundService(
+            this,
+            Intent(this, FloatingTerminalService::class.java).setAction(FloatingTerminalService.ACTION_KEEP_ALIVE)
+        )
         startSession()
         findViewById<Button>(R.id.btnMenu).setOnClickListener { toggleDrawer() }
         scrim.setOnClickListener { closeDrawer() }
@@ -45,13 +54,10 @@ class MainActivity : AppCompatActivity() {
             closeDrawer()
             keyboardBar.visibility = if (keyboardBar.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
-        listOf(R.id.menuSettings, R.id.menuFiles, R.id.menuCode, R.id.menuPackages, R.id.menuHelp).forEach { id ->
-            findViewById<Button>(id).setOnClickListener {
-                closeDrawer()
-                val label = (it as Button).text.toString()
-                Toast.makeText(this, "$label — coming soon", Toast.LENGTH_SHORT).show()
-            }
-        }
+        findViewById<Button>(R.id.menuSettings).setOnClickListener { closeDrawer(); BodixTools.settings(this) }
+        findViewById<Button>(R.id.menuCode).setOnClickListener { closeDrawer(); BodixTools.codeEditor(this) { BodixTools.editFile(this, it) } }
+        findViewById<Button>(R.id.menuPackages).setOnClickListener { closeDrawer(); BodixTools.packages(this) { runTerminalCommand(it) } }
+        findViewById<Button>(R.id.menuHelp).setOnClickListener { closeDrawer(); BodixTools.help(this) }
         findViewById<View>(R.id.mainContent).setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; false }
@@ -70,7 +76,10 @@ class MainActivity : AppCompatActivity() {
             if (!Settings.canDrawOverlays(this)) {
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                 Toast.makeText(this, "Allow display over other apps, then tap again.", Toast.LENGTH_LONG).show()
-            } else ContextCompat.startForegroundService(this, Intent(this, FloatingTerminalService::class.java))
+            } else ContextCompat.startForegroundService(
+                this,
+                Intent(this, FloatingTerminalService::class.java).setAction(FloatingTerminalService.ACTION_SHOW_FLOATING)
+            )
         }
         findViewById<TextView>(R.id.btnTelegram).setOnClickListener {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/Body_beh1")))
@@ -91,6 +100,12 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.keyKeyboard).setOnClickListener { output.requestFocus(); (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(output, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT) }
     }
 
+    private fun showTerminalKeyboard() {
+        output.requestFocus()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        imm.showSoftInput(output, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+    }
+
     private fun openDrawer() { drawer.visibility = View.VISIBLE; scrim.visibility = View.VISIBLE }
     private fun closeDrawer() { drawer.visibility = View.GONE; scrim.visibility = View.GONE }
     private fun toggleDrawer() { if (drawer.visibility == View.VISIBLE) closeDrawer() else openDrawer() }
@@ -98,10 +113,36 @@ class MainActivity : AppCompatActivity() {
     private fun bindKey(id: Int, value: String) { findViewById<Button>(id).setOnClickListener { send(value); output.requestFocus() } }
 
     @Synchronized private fun startSession(createNew: Boolean = false) {
-        try {
-            val session = if (!createNew) TerminalEngine.active() ?: TerminalEngine.create(this) else TerminalEngine.create(this)
-            showSession(session)
-        } catch (e: Exception) { Toast.makeText(this, "Unable to start terminal: ${e.localizedMessage}", Toast.LENGTH_LONG).show() }
+        if (startingSession) return
+        startingSession = true
+        // Bootstrap extraction can involve hundreds of megabytes. Never perform it
+        // on the UI thread or Android may report an application-not-responding error.
+        Thread({
+            try {
+                // Bootstrap extraction/configuration is disk-heavy and stays off the UI thread.
+                TerminalEngine.prepare(applicationContext)
+                runOnUiThread {
+                    try {
+                        val session = if (createNew) TerminalEngine.create(applicationContext)
+                            else TerminalEngine.getOrCreate(applicationContext)
+                        startingSession = false
+                        if (!isFinishing && !isDestroyed) showSession(session)
+                    } catch (e: Exception) {
+                        startingSession = false
+                        if (!isFinishing && !isDestroyed) {
+                            Toast.makeText(this, "Unable to create terminal: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    startingSession = false
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this, "Unable to start terminal: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }, "BODIX-Terminal-Init").start()
     }
 
     @Synchronized private fun showSession(session: TerminalEngine.Session) {
@@ -112,6 +153,7 @@ class MainActivity : AppCompatActivity() {
         output.setTerminalViewClient(BodixTerminalViewClient(this, output, { ctrlArmed }, { altArmed }, { ctrlArmed = false; altArmed = false }))
         output.attachSession(session.terminal)
         output.requestFocus()
+        output.post { showTerminalKeyboard() }
         sessionLabel.text = "SESSION ${session.id}  •  ${TerminalEngine.all().count { it.alive }} OPEN  •  TAP TO SWITCH"
     }
 
@@ -120,6 +162,20 @@ class MainActivity : AppCompatActivity() {
         if (sessions.size < 2) return
         val currentIndex = sessions.indexOfFirst { it.id == activeSession?.id }
         showSession(sessions[(currentIndex + 1).mod(sessions.size)])
+    }
+
+    internal fun runTerminalCommand(command: String) {
+        val session = activeSession ?: TerminalEngine.active()
+        if (session == null || !session.alive) {
+            Toast.makeText(this, "Terminal is not ready yet", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            TerminalEngine.write(session, command + "\n")
+            output.post { output.onScreenUpdated() }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Command failed: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+        }
     }
 
     @Synchronized private fun send(value: String) {
@@ -134,7 +190,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::output.isInitialized) output.onScreenUpdated()
+        if (::output.isInitialized) {
+            output.onScreenUpdated()
+            // Bring up the software keyboard whenever the terminal screen is resumed.
+            output.post { showTerminalKeyboard() }
+        }
     }
 
     override fun onDestroy() {

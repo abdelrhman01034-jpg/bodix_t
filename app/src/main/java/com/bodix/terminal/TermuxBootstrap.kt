@@ -1,6 +1,7 @@
 package com.bodix.terminal
 
 import android.content.Context
+import android.system.Os
 import java.io.File
 import java.util.zip.ZipFile
 
@@ -36,26 +37,39 @@ internal object TermuxBootstrap {
                     }
                 }
             }
+            // Termux bootstrap archives encode symlinks in SYMLINKS.txt as
+            // "link-target←relative-link-path". Require and validate every entry.
             val links = File(staging, "SYMLINKS.txt")
-            if (links.exists()) {
-                links.forEachLine { line ->
-                    val parts = line.split('←', limit = 2)
-                    if (parts.size == 2) {
-                        val target = File(staging, parts[1])
-                        val linkTarget = parts[0]
-                        if (target.canonicalPath.startsWith(staging.canonicalPath + File.separator)) {
-                            target.parentFile?.mkdirs()
-                            Runtime.getRuntime().exec(arrayOf("/system/bin/ln", "-sfn", linkTarget, target.absolutePath)).waitFor()
-                        }
-                    }
+            if (!links.isFile) throw IllegalStateException("Bootstrap archive has no SYMLINKS.txt")
+            var linkCount = 0
+            links.forEachLine { line ->
+                if (line.isBlank()) return@forEachLine
+                val parts = line.split('←', limit = 2)
+                if (parts.size != 2 || parts[0].isBlank() || parts[1].isBlank()) {
+                    throw IllegalStateException("Malformed bootstrap symlink entry")
                 }
-                links.delete()
+                val relativeLink = parts[1]
+                val linkFile = File(staging, relativeLink)
+                val linkPath = linkFile.canonicalPath
+                if (!linkPath.startsWith(staging.canonicalPath + File.separator)) {
+                    throw SecurityException("Invalid bootstrap symlink path")
+                }
+                linkFile.parentFile?.mkdirs()
+                Os.symlink(parts[0], linkPath)
+                linkCount++
             }
-            // ZIP archives do not preserve Unix mode bits; restore executable bits
-            // for command directories while leaving libraries and data non-executable.
-            listOf("bin", "libexec").forEach { dirName ->
-                val dir = File(staging, dirName)
-                if (dir.exists()) dir.walkTopDown().filter { it.isFile }.forEach { it.setExecutable(true, false) }
+            if (linkCount == 0) throw IllegalStateException("Bootstrap archive contains no symlink entries")
+            links.delete()
+
+            // Match the official Termux installer: executable bootstrap files
+            // receive owner-only 0700 permissions after ZIP extraction.
+            listOf("bin", "libexec", "lib/apt/apt-helper", "lib/apt/methods").forEach { path ->
+                val item = File(staging, path)
+                if (item.isDirectory) {
+                    item.walkTopDown().filter { it.isFile }.forEach { Os.chmod(it.absolutePath, 448) }
+                } else if (item.isFile) {
+                    Os.chmod(item.absolutePath, 448)
+                }
             }
             prefix.deleteRecursively()
             if (!staging.renameTo(prefix)) throw IllegalStateException("Could not install bootstrap")
@@ -80,10 +94,12 @@ internal object TermuxBootstrap {
             "TERMUX__APPS_DIR=${context.dataDir.absolutePath}/termux/app",
             "TERMUX__ROOTFS=${context.filesDir.absolutePath}", "TERMUX__HOME=$home",
             "TERMUX__PREFIX=$prefix", "TERMUX__CACHE_DIR=${context.cacheDir.absolutePath}",
-            "PATH=$prefix/bin:/system/bin:/system/xbin",
+            "PATH=$prefix/bin:/system/bin:/system/xbin", "LD_LIBRARY_PATH=$prefix/lib",
             "LANG=en_US.UTF-8", "TMPDIR=$tmp", "SHELL=$prefix/bin/bash",
             "ANDROID_ROOT=/system", "ANDROID_DATA=/data",
-            "TERM=xterm-256color", "COLORTERM=truecolor"
+            "TERM=xterm-256color", "COLORTERM=truecolor",
+            // A familiar Termux-style shell prompt with a visible command marker.
+            "PS1=\\[\\e[1;32m\\]~\\[\\e[0m\\] \\$ "
         )
         val termuxExec = File(prefix, "lib/libtermux-exec.so")
         if (termuxExec.exists()) values.add("LD_PRELOAD=${termuxExec.absolutePath}")
