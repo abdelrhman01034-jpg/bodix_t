@@ -70,7 +70,7 @@ internal object BodixTools {
         val scroll = ScrollView(context).apply { addView(editor) }
         AlertDialog.Builder(context)
             .setTitle(target.name)
-            .setView(scroll, 18, 4, 18, 4)
+            .setView(scroll)
             .setPositiveButton("Save") { _, _ ->
                 runCatching { target.writeText(editor.text.toString()) }
                     .onSuccess { toast(context, "Saved: " + target.name) }
@@ -150,7 +150,7 @@ internal object BodixTools {
     }
 
     private fun prompt(context: Context, title: String, initial: String, action: (String) -> Unit) {
-        val input = EditText(context).apply { setText(initial); singleLine = true }
+        val input = EditText(context).apply { setText(initial); setSingleLine(true) }
         AlertDialog.Builder(context).setTitle(title).setView(input)
             .setPositiveButton("Continue") { _, _ -> action(input.text.toString().trim()) }
             .setNegativeButton("Cancel", null).show()
