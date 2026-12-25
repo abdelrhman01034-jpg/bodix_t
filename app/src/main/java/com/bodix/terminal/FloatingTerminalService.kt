@@ -289,10 +289,19 @@ class FloatingTerminalService : Service() {
             creatingSession = true
             Thread({
                 try {
-                    val session = TerminalEngine.getOrCreate(applicationContext)
-                    mainHandler.post { attachSession(session); creatingSession = false }
+                    TerminalEngine.prepare(applicationContext)
+                    mainHandler.post {
+                        try {
+                            val session = TerminalEngine.getOrCreate(applicationContext)
+                            attachSession(session)
+                        } catch (e: Exception) {
+                            android.util.Log.e("BODIX", "Unable to create terminal session", e)
+                        } finally {
+                            creatingSession = false
+                        }
+                    }
                 } catch (e: Exception) {
-                    android.util.Log.e("BODIX", "Unable to start terminal", e)
+                    android.util.Log.e("BODIX", "Unable to prepare terminal", e)
                     mainHandler.post { creatingSession = false }
                 }
             }, "BODIX-Floating-Terminal-Init").start()
