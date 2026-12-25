@@ -40,6 +40,12 @@ class MainActivity : AppCompatActivity() {
         scrim = findViewById(R.id.drawerScrim)
         keyboardBar = findViewById(R.id.keyboardBar)
         output.setOnClickListener { showTerminalKeyboard() }
+        // Start the foreground session keeper while the activity is visible.
+        // This does not require overlay permission; FLOAT remains an optional surface.
+        ContextCompat.startForegroundService(
+            this,
+            Intent(this, FloatingTerminalService::class.java).setAction(FloatingTerminalService.ACTION_KEEP_ALIVE)
+        )
         startSession()
         findViewById<Button>(R.id.btnMenu).setOnClickListener { toggleDrawer() }
         scrim.setOnClickListener { closeDrawer() }
@@ -71,7 +77,10 @@ class MainActivity : AppCompatActivity() {
             if (!Settings.canDrawOverlays(this)) {
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                 Toast.makeText(this, "Allow display over other apps, then tap again.", Toast.LENGTH_LONG).show()
-            } else ContextCompat.startForegroundService(this, Intent(this, FloatingTerminalService::class.java))
+            } else ContextCompat.startForegroundService(
+                this,
+                Intent(this, FloatingTerminalService::class.java).setAction(FloatingTerminalService.ACTION_SHOW_FLOATING)
+            )
         }
         findViewById<TextView>(R.id.btnTelegram).setOnClickListener {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/Body_beh1")))
